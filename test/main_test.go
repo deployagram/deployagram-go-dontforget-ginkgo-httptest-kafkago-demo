@@ -2,48 +2,45 @@ package dontforget_test
 
 import (
 	"context"
-	"fmt"
+	"github.com/deployagram/deployagram-go-dontforget-ginkgo-httptest-kafkago-demo/dontforget"
+	kafkagoinst "github.com/deployagram/deployagram-go/kafka-kafkago"
+	"github.com/onsi/ginkgo/v2"
+	"github.com/segmentio/kafka-go"
 	"os"
 	"testing"
 
-	"github.com/deployagram/deployagram-go-dontforget-ginkgo-httptest-kafkago-demo/dontforget"
 	"github.com/deployagram/deployagram-go-dontforget-ginkgo-httptest-kafkago-demo/internal/registry"
+	"github.com/deployagram/deployagram-go/gotest"
 	kafkastack "github.com/deployagram/deployagram-go/kafka-stack"
-	"github.com/onsi/ginkgo/v2"
 )
 
-// brokers and registryURL point at the Kafka stack that TestMain starts for the package.
-var (
-	brokers     []string
-	registryURL string
-)
-
-// TestMain starts one Kafka broker and Schema Registry for the package, and stops them after the tests.
+// TestMain starts the Collector, then the Kafka broker and Schema Registry, and points the Collector at them.
 func TestMain(m *testing.M) {
-	stack, err := kafkastack.Start(context.Background())
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "could not start Kafka:", err)
-		os.Exit(1)
-	}
-	brokers = []string{stack.Bootstrap}
-	registryURL = stack.RegistryURL
-	code := m.Run()
-	stack.Stop()
-	os.Exit(code)
+	os.Exit(gotest.MainWith(m, kafkastack.EnvironmentOptions(), kafkastack.BeforeRun))
+}
+
+// kafkaBrokers returns the broker that BeforeRun started for the run.
+func kafkaBrokers() []string {
+	return []string{kafkastack.Current().Bootstrap}
 }
 
 func schemaRegistry() *registry.Client {
-	return registry.New(registryURL)
+	return registry.New(kafkastack.Current().RegistryURL)
 }
 
-// startApplication runs the consumer for topic, sending its emails to emailerURL, until the spec ends.
+// startApplication runs the consumer for topic, sending its emails to emailerURL, until the spec ends. The
+// reader is wrapped so each message is reported to the Collector before the handler runs.
 func startApplication(topic, emailerURL string) {
+	logger := gotest.Environment().Logger
 	app, err := dontforget.Start(context.Background(), dontforget.Config{
-		Brokers:  brokers,
+		Brokers:  kafkaBrokers(),
 		Topic:    topic,
 		Group:    consumerGroup,
 		Registry: schemaRegistry(),
 		Mailer:   dontforget.NewEmailerClient(emailerURL),
+		WrapReader: func(reader *kafka.Reader) dontforget.MessageReader {
+			return kafkagoinst.NewReader(reader, logger, "DontForget")
+		},
 	})
 	if err != nil {
 		ginkgo.Fail(err.Error())

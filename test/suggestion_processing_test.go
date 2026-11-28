@@ -2,11 +2,13 @@ package dontforget_test
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
+	"fmt"
 	"time"
 
 	"github.com/deployagram/deployagram-go-dontforget-ginkgo-httptest-kafkago-demo/dontforget"
+	"github.com/deployagram/deployagram-go/core"
+	deployagramginkgo "github.com/deployagram/deployagram-go/ginkgo"
+	"github.com/deployagram/deployagram-go/gotest"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )
@@ -22,7 +24,13 @@ var _ = ginkgo.Describe("SuggestionProcessingTest", func() {
 		emailer = startEmailerDouble(ginkgo.GinkgoT())
 		topic = uniqueTopic(ginkgo.GinkgoT())
 		schemaID = registerSchema(ginkgo.GinkgoT(), topic)
-		startApplication(topic, emailer.URL())
+		startApplication(topic, gotest.Environment().ProxyURL)
+	})
+
+	// Installed after the BeforeEach above, so the double's port is known when the routing is posted.
+	deployagramginkgo.Instrument(deployagramginkgo.Config{
+		Name:        "SuggestionProcessingTest",
+		ProxyConfig: func() map[string]string { return emailerRouting(emailer.Port()) },
 	})
 
 	ginkgo.It("messageIsProcessed", func() {
@@ -42,19 +50,21 @@ var _ = ginkgo.Describe("Suggestion email", func() {
 	})
 })
 
+// emailerRouting sends DontForget -> Emailer through the Proxy, which reaches the double on the host.
+func emailerRouting(port int) map[string]string {
+	// The Emailer belongs to another organisation, so its name is namespaced.
+	return core.Route("DontForget", "ORG_ctm_01m2zttafctbr81r36aem7z8qw:Emailer", "Emailer/email",
+		fmt.Sprintf("http://host.docker.internal:%d%s", port, dontforget.EmailPath))
+}
+
 func uniqueTopic(t ginkgoTB) string {
-	raw := make([]byte, 4)
-	if _, err := rand.Read(raw); err != nil {
-		t.Fatal(err)
-	}
-	topic := topicBase + "-" + hex.EncodeToString(raw)
-	createTopic(t, brokers, topic)
+	topic := topicBase
+	createTopic(t, kafkaBrokers(), topic)
 	return topic
 }
 
 func registerSchema(t ginkgoTB, topic string) int {
-	schema := readSchema(t)
-	id, err := schemaRegistry().Register(context.Background(), topic+"-value", schema)
+	id, err := schemaRegistry().Register(context.Background(), topic+"-value", readSchema(t))
 	if err != nil {
 		t.Fatal(err)
 	}
