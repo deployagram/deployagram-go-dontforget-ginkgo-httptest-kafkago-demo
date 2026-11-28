@@ -40,4 +40,3 @@ func readSchema(t ginkgoTB) string {
 	}
 	return string(data)
 }
-

@@ -13,8 +13,8 @@ import (
 
 var _ = ginkgo.Describe("SuggestionProcessingTest", func() {
 	var (
-		emailer *emailerDouble
-		topic   string
+		emailer  *emailerDouble
+		topic    string
 		schemaID int
 	)
 
